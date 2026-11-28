@@ -36,6 +36,23 @@ cluster.
 - An image with kubeadm and the kubelet installed, or a plain Ubuntu image,
   in which case the userdata installs them.
 
+### Cilium
+
+Cilium taints a new node with `node.cilium.io/agent-not-ready` until its agent
+runs. Karpenter does not know this taint, so it thinks pending pods cannot go
+on the new node and starts another one. Declare the taint as a startup taint
+in the NodePool:
+
+```yaml
+spec:
+  template:
+    spec:
+      startupTaints:
+        - key: node.cilium.io/agent-not-ready
+          value: "true"
+          effect: NoExecute
+```
+
 ## CBWSNodeClass
 
 ```yaml
