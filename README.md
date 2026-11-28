@@ -96,6 +96,33 @@ go test ./...
 go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0 object crd paths=./pkg/apis/... output:crd:artifacts:config=charts/crds
 ```
 
+### End-to-end test
+
+[`TestKarpenter`](e2e/karpenter_test.go) runs the provider and the CBWS cloud
+controller manager locally against a real kubeadm cluster. It creates a
+CBWSNodeClass, a NodePool and a pod that only fits on that NodePool, and
+checks that:
+
+- Karpenter creates exactly one node, and the pod runs on it;
+- the node has its provider ID and labels, and no startup taints of the
+  provider or the cloud controller manager;
+- the bootstrap token is deleted after the node registers;
+- the node and its machine are removed once the pod is gone.
+
+Only one run may use a cluster at a time. The settings are in the test's
+package comment. The [e2e workflow](.github/workflows/e2e.yml) runs it with
+workload identity federation and needs these repository variables:
+
+| Variable | Value |
+|---|---|
+| `CBWS_PROVIDER` | The workload identity provider |
+| `CBWS_SERVICE_ACCOUNT` | The CI service account. It needs `roles/owner` and `services/k8s.cbws.cloud/roles/cluster-admin-access` on the cluster's project. |
+| `CBWS_KARPENTER_PROJECT` | The project of the cluster |
+| `CBWS_KARPENTER_CLUSTER` | The cluster name |
+| `CBWS_KARPENTER_IMAGE` | Node image, `{version}` becomes the cluster version |
+| `CBWS_KARPENTER_CREATE_METADATA` | Optional `key=value` pairs for `CreateMachine` |
+| `CBWS_KARPENTER_STARTUP_TAINTS` | Optional, such as `node.cilium.io/agent-not-ready=true:NoExecute` |
+
 ## License
 
 Apache-2.0

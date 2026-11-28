@@ -1,0 +1,67 @@
+name: e2e
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Scales a NodePool of a real cluster up for a pending pod and back down.
+  # See e2e/karpenter_test.go.
+  karpenter:
+    # Pull requests from forks don't get an OIDC token.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # One run at a time: two Karpenters on one cluster act on each other's
+    # NodePools.
+    concurrency:
+      group: e2e-karpenter
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CBWS_KARPENTER_PROJECT: ${{ vars.CBWS_KARPENTER_PROJECT }}
+      CBWS_KARPENTER_KUBECONFIG: ${{ github.workspace }}/cluster.kubeconfig
+      CBWS_KARPENTER_IMAGE: ${{ vars.CBWS_KARPENTER_IMAGE }}
+      CBWS_KARPENTER_CREATE_METADATA: ${{ vars.CBWS_KARPENTER_CREATE_METADATA }}
+      CBWS_KARPENTER_STARTUP_TAINTS: ${{ vars.CBWS_KARPENTER_STARTUP_TAINTS }}
+      CBWS_KARPENTER_PREFIX: kpe2e-${{ github.run_id }}-${{ github.run_attempt }}-
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - uses: Marlinc/cbws-auth-action@81f1f1e46e88155dad88ba4ede3b1c4a2f19eceb # v0.1.0
+        with:
+          workload-identity-provider: ${{ vars.CBWS_PROVIDER }}
+          service-account: ${{ vars.CBWS_SERVICE_ACCOUNT }}
+          project: ${{ vars.CBWS_KARPENTER_PROJECT }}
+          install-cli: "true"
+
+      # The kubeconfig authenticates through the CBWS CLI, with the
+      # credentials of the step above.
+      - name: Get kubeconfig
+        env:
+          CLUSTER: ${{ vars.CBWS_KARPENTER_CLUSTER }}
+        run: |
+          cbws -p "$CBWS_KARPENTER_PROJECT" k8s clusters get-kubeconfig "$CLUSTER" > "$CBWS_KARPENTER_KUBECONFIG"
+          kubectl --kubeconfig "$CBWS_KARPENTER_KUBECONFIG" version
+
+      - name: Test
+        run: go test -tags e2e -run '^TestKarpenter$' -timeout 45m -v ./e2e/
+
+      # The test cleans up itself. This catches a cancelled job.
+      - name: Clean up
+        if: always()
+        run: |
+          cbws -p "$CBWS_KARPENTER_PROJECT" compute machines list -f json 2>/dev/null \
+            | jq -r '.[]?.name // empty' | sed 's#.*/##' | grep "^$CBWS_KARPENTER_PREFIX" \
+            | while read -r m; do cbws -p "$CBWS_KARPENTER_PROJECT" compute machines delete "$m"; done || true
