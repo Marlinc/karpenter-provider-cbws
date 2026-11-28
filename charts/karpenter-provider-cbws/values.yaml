@@ -6,11 +6,12 @@ cbws:
   # Prefix of the machine names. The provider recognizes its machines by it,
   # so use a project per cluster, or a prefix per cluster.
   machinePrefix: karpenter-
-  # Workload identity federation: the controller exchanges its Kubernetes
-  # service account token for a token of a CBWS service account, without a
-  # key. The provider must trust this cluster's service account issuer, and
-  # the CBWS service account must allow the federated subject
-  # system:serviceaccount:<namespace>:<service account name>.
+  # Optional, instead of credentials: workload identity federation. The
+  # controller exchanges its Kubernetes service account token for a token of
+  # a CBWS service account, without a key. The provider must trust this
+  # cluster's service account issuer, and the CBWS service account must allow
+  # the federated subject system:serviceaccount:<namespace>:<name>. See the
+  # README.
   workloadIdentity:
     # projects/<project>/workloadIdentityPools/<pool>/providers/<provider>
     provider: ""
@@ -18,9 +19,10 @@ cbws:
     serviceAccount: ""
     # Audience of the projected token. Defaults to the provider.
     audience: ""
-  # Or credentials of a service account key. Without workload identity or a
-  # secret, the CBWS SDK defaults apply: the metadata service of the node the
-  # controller runs on.
+  # Credentials of a service account that can create and delete machines:
+  # a secret with its key. Without a secret or workload identity, the CBWS
+  # SDK defaults apply: the metadata service of the node the controller runs
+  # on.
   credentials:
     # Name of a secret in the release namespace that holds a service account
     # key file.
