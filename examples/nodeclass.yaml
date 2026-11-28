@@ -1,0 +1,20 @@
+# Machines Karpenter creates for the NodePools that use this class.
+apiVersion: karpenter.cbws.cloud/v1alpha1
+kind: CBWSNodeClass
+metadata:
+  name: default
+spec:
+  # An image with kubeadm and the kubelet installed; {version} becomes the
+  # cluster's Kubernetes version, such as v1.35.6. A plain Ubuntu image or
+  # image family works too: the machines then install them at boot, which
+  # takes a few minutes longer.
+  image: projects/<image-project>/images/kubernetes-{version}
+  # gRPC metadata sent with every CreateMachine call. A cluster whose nodes
+  # are on a private network needs the metadata that puts new machines on
+  # that network; ask CBWS for it. Leave it empty for machines with public
+  # addresses.
+  createMetadata: {}
+  # Optional: the service account the machines run as, and SSH keys for the
+  # image's default user.
+  serviceAccount: ""
+  sshKeys: []

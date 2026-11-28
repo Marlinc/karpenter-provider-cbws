@@ -1,0 +1,9 @@
+Karpenter with the CBWS provider runs in {{ .Release.Namespace }}, creating
+machines in project {{ .Values.cbws.project }} with prefix "{{ .Values.cbws.machinePrefix }}".
+
+Next:
+1. Make sure the CBWS cloud controller manager runs in the cluster.
+2. Create a CBWSNodeClass and a NodePool, see
+   https://github.com/Marlinc/karpenter-provider-cbws/tree/main/examples
+3. Check that the node class is ready:
+   kubectl get cbwsnodeclasses

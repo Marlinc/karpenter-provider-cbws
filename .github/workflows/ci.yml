@@ -27,8 +27,18 @@ jobs:
 
       - name: Generated code is up to date
         run: |
-          go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0 object crd paths=./pkg/apis/... output:crd:artifacts:config=charts/crds
+          go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0 object crd paths=./pkg/apis/... output:crd:artifacts:config=charts/karpenter-provider-cbws/crds
           git diff --exit-code
+
+      - name: Chart CRDs match the Karpenter version
+        run: |
+          dir=$(go list -m -f "{{.Dir}}" sigs.k8s.io/karpenter)
+          for f in karpenter.sh_nodepools.yaml karpenter.sh_nodeclaims.yaml karpenter.sh_nodeoverlays.yaml; do
+            diff -u "$dir/pkg/apis/crds/$f" "charts/karpenter-provider-cbws/crds/$f"
+          done
+
+      - name: Lint the chart
+        run: helm lint charts/karpenter-provider-cbws --set cbws.project=example
 
       - name: Build image
         run: docker build -t karpenter-provider-cbws:ci .

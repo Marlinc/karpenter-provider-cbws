@@ -1,0 +1,164 @@
+{{- if not .Values.cbws.project }}
+{{- fail "cbws.project is required" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kpc.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kpc.labels" . | nindent 4 }}
+  {{- with .Values.additionalAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      {{- include "kpc.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kpc.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # Restart when the prices change.
+        checksum/pricing: {{ toJson .Values.pricing | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "kpc.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        fsGroup: 65532
+      containers:
+        - name: controller
+          image: {{ include "kpc.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          env:
+            - name: CBWS_PROJECT
+              value: {{ .Values.cbws.project | quote }}
+            - name: CBWS_MACHINE_PREFIX
+              value: {{ .Values.cbws.machinePrefix | quote }}
+            - name: CBWS_PRICING_FILE
+              value: /etc/karpenter-cbws/pricing.json
+            {{- if .Values.cbws.credentials.existingSecret }}
+            - name: CBWS_CREDENTIALS
+              value: /var/run/secrets/cbws/{{ .Values.cbws.credentials.key }}
+            {{- end }}
+            - name: LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+            - name: METRICS_PORT
+              value: {{ .Values.controller.metrics.port | quote }}
+            - name: HEALTH_PROBE_PORT
+              value: {{ .Values.controller.healthProbe.port | quote }}
+            - name: SYSTEM_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: LEADER_ELECTION_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- if lt (int .Values.replicas) 2 }}
+            - name: DISABLE_LEADER_ELECTION
+              value: "true"
+            {{- end }}
+            - name: MEMORY_LIMIT
+              valueFrom:
+                resourceFieldRef:
+                  containerName: controller
+                  divisor: "0"
+                  resource: limits.memory
+            - name: CPU_REQUESTS
+              valueFrom:
+                resourceFieldRef:
+                  containerName: controller
+                  divisor: 1m
+                  resource: requests.cpu
+            - name: FEATURE_GATES
+              value: "NodeRepair={{ .Values.settings.featureGates.nodeRepair }},StaticCapacity={{ .Values.settings.featureGates.staticCapacity }}"
+            - name: BATCH_MAX_DURATION
+              value: {{ .Values.settings.batchMaxDuration | quote }}
+            - name: BATCH_IDLE_DURATION
+              value: {{ .Values.settings.batchIdleDuration | quote }}
+            {{- with .Values.controller.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.controller.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http-metrics
+              containerPort: {{ .Values.controller.metrics.port }}
+              protocol: TCP
+            - name: http
+              containerPort: {{ .Values.controller.healthProbe.port }}
+              protocol: TCP
+          livenessProbe:
+            initialDelaySeconds: 30
+            timeoutSeconds: 30
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            initialDelaySeconds: 5
+            timeoutSeconds: 30
+            httpGet:
+              path: /readyz
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: pricing
+              mountPath: /etc/karpenter-cbws
+              readOnly: true
+            {{- if .Values.cbws.credentials.existingSecret }}
+            - name: credentials
+              mountPath: /var/run/secrets/cbws
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: pricing
+          configMap:
+            name: {{ include "kpc.fullname" . }}-pricing
+        {{- if .Values.cbws.credentials.existingSecret }}
+        - name: credentials
+          secret:
+            secretName: {{ .Values.cbws.credentials.existingSecret }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

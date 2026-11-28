@@ -1,0 +1,35 @@
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: default
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: karpenter.cbws.cloud
+        kind: CBWSNodeClass
+        name: default
+      requirements:
+        # Machine type families to choose from, such as g4.
+        - key: karpenter.cbws.cloud/instance-family
+          operator: In
+          values: ["g4"]
+        # At least 2 vCPUs, so system pods leave room for workloads.
+        - key: karpenter.cbws.cloud/instance-cpu
+          operator: Gt
+          values: ["1"]
+      # Clusters with Cilium: Cilium taints new nodes until its agent runs.
+      # Without this, Karpenter starts another node while the first one is
+      # still starting. Remove it for other CNIs.
+      startupTaints:
+        - key: node.cilium.io/agent-not-ready
+          value: "true"
+          effect: NoExecute
+      expireAfter: 720h
+  # Upper bound on what this NodePool may create in total.
+  limits:
+    cpu: "32"
+    memory: 64Gi
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 5m

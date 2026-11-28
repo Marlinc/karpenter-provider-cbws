@@ -1,0 +1,88 @@
+{{- $sa := include "kpc.serviceAccountName" . -}}
+{{- $name := include "kpc.fullname" . -}}
+{{- define "kpc.binding" -}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .name }}
+  namespace: {{ .namespace }}
+  labels:
+    {{- include "kpc.labels" .root | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .sa }}
+    namespace: {{ .root.Release.Namespace }}
+{{- end -}}
+# Leader election.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kpc.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "watch", "create"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["patch", "update"]
+    resourceNames: ["karpenter-leader-election"]
+---
+{{ include "kpc.binding" (dict "root" . "name" $name "namespace" .Release.Namespace "sa" $sa) }}
+---
+# Karpenter reads the cluster DNS service, and the provider creates and
+# deletes kubeadm bootstrap tokens.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-kube-system
+  namespace: kube-system
+  labels:
+    {{- include "kpc.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    resourceNames: ["kube-dns"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "list", "deletecollection"]
+---
+{{ include "kpc.binding" (dict "root" . "name" (printf "%s-kube-system" $name) "namespace" "kube-system" "sa" $sa) }}
+---
+# Node leases, for Karpenter's node health checks.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-lease
+  namespace: kube-node-lease
+  labels:
+    {{- include "kpc.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "delete"]
+---
+{{ include "kpc.binding" (dict "root" . "name" (printf "%s-lease" $name) "namespace" "kube-node-lease" "sa" $sa) }}
+---
+# The API server endpoint and CA for kubeadm join.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-cluster-info
+  namespace: kube-public
+  labels:
+    {{- include "kpc.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["cluster-info"]
+    verbs: ["get"]
+---
+{{ include "kpc.binding" (dict "root" . "name" (printf "%s-cluster-info" $name) "namespace" "kube-public" "sa" $sa) }}

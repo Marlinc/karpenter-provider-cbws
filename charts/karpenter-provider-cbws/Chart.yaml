@@ -1,0 +1,13 @@
+apiVersion: v2
+name: karpenter-provider-cbws
+description: Karpenter with the CBWS cloud provider, which creates CBWS compute machines for a Kubernetes cluster.
+type: application
+version: 0.1.0
+appVersion: "v0.1.0"
+home: https://github.com/Marlinc/karpenter-provider-cbws
+sources:
+  - https://github.com/Marlinc/karpenter-provider-cbws
+keywords:
+  - karpenter
+  - cbws
+  - autoscaling

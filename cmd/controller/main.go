@@ -57,6 +57,7 @@ func main() {
 		Project:       project,
 		MachinePrefix: env("CBWS_MACHINE_PREFIX", "karpenter-"),
 		Pricing:       pricing,
+		APIReader:     op.Manager.GetAPIReader(),
 		Version: func(context.Context) (string, error) {
 			v, err := kube.Discovery().ServerVersion()
 			if err != nil {

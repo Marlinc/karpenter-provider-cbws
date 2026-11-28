@@ -1,0 +1,98 @@
+# CBWS settings.
+cbws:
+  # Required. The project the machines are created in, without the
+  # projects/ prefix.
+  project: ""
+  # Prefix of the machine names. The provider recognizes its machines by it,
+  # so use a project per cluster, or a prefix per cluster.
+  machinePrefix: karpenter-
+  # Credentials of a service account that can create and delete machines in
+  # the project. Without a secret, the CBWS SDK defaults apply: the metadata
+  # service of the node the controller runs on.
+  credentials:
+    # Name of a secret in the release namespace that holds a service account
+    # key file.
+    existingSecret: ""
+    # Key of the key file in the secret.
+    key: credentials.json
+
+# Hourly prices in EUR per vCPU and per GiB of memory, per machine type
+# family. Karpenter chooses the cheapest instance type that fits. Machine
+# types of a family without a price are not offered, unless default is set.
+pricing:
+  families: {}
+  #   g4: {vcpuHour: 0.01, memGiBHour: 0.005}
+  default:
+    vcpuHour: 0.01
+    memGiBHour: 0.005
+
+image:
+  repository: nl-ein.registry.cbws.cloud/playground/karpenter/karpenter-provider-cbws
+  # Defaults to the chart's appVersion.
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Two replicas with leader election: one controller is active at a time.
+replicas: 2
+revisionHistoryLimit: 10
+logLevel: info
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+additionalAnnotations: {}
+priorityClassName: system-cluster-critical
+terminationGracePeriodSeconds: 30
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+# Keep the controller off the nodes it manages.
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: karpenter.sh/nodepool
+              operator: DoesNotExist
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: karpenter-provider-cbws
+nodeSelector: {}
+tolerations:
+  - key: CriticalAddonsOnly
+    operator: Exists
+
+podDisruptionBudget:
+  maxUnavailable: 1
+
+controller:
+  metrics:
+    port: 8080
+  healthProbe:
+    port: 8081
+  env: []
+  envFrom: []
+
+# Karpenter settings. See https://karpenter.sh/docs/reference/settings/.
+settings:
+  batchMaxDuration: 10s
+  batchIdleDuration: 1s
+  featureGates:
+    nodeRepair: false
+    staticCapacity: false

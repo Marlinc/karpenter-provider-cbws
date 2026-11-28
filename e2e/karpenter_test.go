@@ -378,7 +378,7 @@ func installCRDs(t *testing.T, kubeconfig string) {
 		filepath.Join(dir, "pkg/apis/crds/karpenter.sh_nodepools.yaml"),
 		filepath.Join(dir, "pkg/apis/crds/karpenter.sh_nodeclaims.yaml"),
 		filepath.Join(dir, "pkg/apis/crds/karpenter.sh_nodeoverlays.yaml"),
-		"../charts/crds/karpenter.cbws.cloud_cbwsnodeclasses.yaml",
+		"../charts/karpenter-provider-cbws/crds/karpenter.cbws.cloud_cbwsnodeclasses.yaml",
 	} {
 		run(t, "", "kubectl", "--kubeconfig", kubeconfig, "apply", "--server-side", "--force-conflicts", "-f", f)
 	}

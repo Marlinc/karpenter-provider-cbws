@@ -4,7 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  # A run on main with a version publishes that release. Releases are not
+  # triggered by tag pushes: a tag push has its own OIDC subject, which the
+  # workload identity binding of the CI service account does not match.
   workflow_dispatch:
+    inputs:
+      version:
+        description: Release to publish, such as v0.1.0. Its tag must point at the commit of the run.
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -65,3 +73,72 @@ jobs:
           cbws -p "$CBWS_KARPENTER_PROJECT" compute machines list -f json 2>/dev/null \
             | jq -r '.[]?.name // empty' | sed 's#.*/##' | grep "^$CBWS_KARPENTER_PREFIX" \
             | while read -r m; do cbws -p "$CBWS_KARPENTER_PROJECT" compute machines delete "$m"; done || true
+
+  # Pushes the image after the e2e test passes on main. A push publishes
+  # :<sha> and :main. A manual run with a version publishes :vX.Y.Z and :<sha>,
+  # after checking that the tag points at the commit and that the chart's
+  # appVersion is that version.
+  publish:
+    needs: [karpenter]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.version != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ vars.CBWS_REGISTRY_IMAGE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: Marlinc/cbws-auth-action@81f1f1e46e88155dad88ba4ede3b1c4a2f19eceb # v0.1.0
+        id: auth
+        with:
+          workload-identity-provider: ${{ vars.CBWS_PROVIDER }}
+          service-account: ${{ vars.CBWS_SERVICE_ACCOUNT }}
+          create-access-token: "true"
+
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ steps.auth.outputs.access-token }}
+        run: printf '%s' "$TOKEN" | docker login "${IMAGE%%/*}" -u oauth2accesstoken --password-stdin
+
+      - name: Choose tags
+        id: tags
+        env:
+          RELEASE: ${{ inputs.version }}
+        run: |
+          if [ -n "$RELEASE" ]; then
+            if ! printf '%s' "$RELEASE" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::version $RELEASE is not of the form vX.Y.Z"
+              exit 1
+            fi
+            git fetch --no-tags origin "refs/tags/$RELEASE:refs/tags/$RELEASE"
+            tagged=$(git rev-parse "$RELEASE^{commit}")
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::tag $RELEASE points at $tagged, not at the tested commit $GITHUB_SHA"
+              exit 1
+            fi
+            if ! grep -qE "^appVersion: \"?$RELEASE\"?$" charts/karpenter-provider-cbws/Chart.yaml; then
+              echo "::error::charts/karpenter-provider-cbws/Chart.yaml does not have appVersion $RELEASE"
+              exit 1
+            fi
+            echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
+            echo "tags=$RELEASE $GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+            echo "tags=$GITHUB_SHA main" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          docker build --build-arg "VERSION=$VERSION" -t "$IMAGE:build" .
+          for tag in $TAGS; do
+            docker tag "$IMAGE:build" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:build")
+          echo "Pushed $TAGS as $digest" >> "$GITHUB_STEP_SUMMARY"

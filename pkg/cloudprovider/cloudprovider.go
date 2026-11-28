@@ -50,6 +50,10 @@ type Options struct {
 	Pricing       instancetypes.Pricing
 	// Version returns the cluster's Kubernetes version, such as v1.35.6.
 	Version func(context.Context) (string, error)
+	// APIReader reads kube-public/cluster-info without the cache, so the
+	// controller needs no cluster-wide watch on ConfigMaps. Defaults to the
+	// cached client.
+	APIReader client.Reader
 }
 
 // CloudProvider is the CBWS Karpenter cloud provider.
@@ -135,7 +139,11 @@ func (c *CloudProvider) Create(ctx context.Context, nodeClaim *karpv1.NodeClaim)
 	if err != nil {
 		return nil, fmt.Errorf("reading the cluster version: %w", err)
 	}
-	endpoint, caHash, err := bootstrap.ClusterInfo(ctx, c.kube)
+	reader := c.opts.APIReader
+	if reader == nil {
+		reader = c.kube
+	}
+	endpoint, caHash, err := bootstrap.ClusterInfo(ctx, reader)
 	if err != nil {
 		return nil, err
 	}
