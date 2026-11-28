@@ -20,6 +20,7 @@ import (
 
 	"github.com/marlinc/karpenter-provider-cbws/pkg/cbws"
 	cbwscloud "github.com/marlinc/karpenter-provider-cbws/pkg/cloudprovider"
+	"github.com/marlinc/karpenter-provider-cbws/pkg/controllers/bootstraptoken"
 	"github.com/marlinc/karpenter-provider-cbws/pkg/controllers/nodeclass"
 	"github.com/marlinc/karpenter-provider-cbws/pkg/instancetypes"
 )
@@ -67,6 +68,10 @@ func main() {
 
 	if err := (&nodeclass.Controller{Client: op.GetClient()}).Register(op.Manager); err != nil {
 		logger.Error(err, "registering the node class controller")
+		os.Exit(1)
+	}
+	if err := (&bootstraptoken.Controller{Client: op.GetClient()}).Register(op.Manager); err != nil {
+		logger.Error(err, "registering the bootstrap token controller")
 		os.Exit(1)
 	}
 

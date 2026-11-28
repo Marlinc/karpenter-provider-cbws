@@ -30,11 +30,12 @@ import (
 )
 
 type fakeCompute struct {
-	types    []*computepb.MachineType
-	machines map[string]*computepb.Machine
-	created  []*computepb.Machine
-	createMD map[string]string
-	deleted  []string
+	types     []*computepb.MachineType
+	machines  map[string]*computepb.Machine
+	created   []*computepb.Machine
+	createMD  map[string]string
+	deleted   []string
+	createErr error
 }
 
 func (f *fakeCompute) ListMachineTypes(context.Context) ([]*computepb.MachineType, error) {
@@ -42,6 +43,9 @@ func (f *fakeCompute) ListMachineTypes(context.Context) ([]*computepb.MachineTyp
 }
 
 func (f *fakeCompute) CreateMachine(_ context.Context, project, id string, m *computepb.Machine, md map[string]string) (*computepb.Machine, error) {
+	if f.createErr != nil {
+		return nil, f.createErr
+	}
 	m.Name = "projects/" + project + "/machines/" + id
 	f.created = append(f.created, m)
 	f.createMD = md
@@ -226,5 +230,50 @@ func TestGetListDelete(t *testing.T) {
 	}
 	if _, ok := fc.machines["projects/p/machines/other"]; !ok {
 		t.Error("the unprefixed machine was deleted")
+	}
+}
+
+func bootstrapTokens(t *testing.T, p *CloudProvider) []corev1.Secret {
+	t.Helper()
+	list := &corev1.SecretList{}
+	if err := p.kube.List(context.Background(), list); err != nil {
+		t.Fatal(err)
+	}
+	var out []corev1.Secret
+	for _, s := range list.Items {
+		if s.Type == corev1.SecretTypeBootstrapToken {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func TestBootstrapTokenDeletedOnDelete(t *testing.T) {
+	p, _ := newTestProvider(t)
+	ctx := context.Background()
+	nc, err := p.Create(ctx, nodeClaim("default-abc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := bootstrapTokens(t, p)
+	if len(tokens) != 1 || tokens[0].Labels["karpenter.cbws.cloud/nodeclaim"] != "default-abc" {
+		t.Fatalf("after Create: tokens %v, want one labeled for default-abc", tokens)
+	}
+	if err := p.Delete(ctx, &karpv1.NodeClaim{ObjectMeta: metav1.ObjectMeta{Name: "default-abc"}, Status: nc.Status}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(bootstrapTokens(t, p)); n != 0 {
+		t.Errorf("after Delete: %d tokens, want 0", n)
+	}
+}
+
+func TestBootstrapTokenDeletedWhenCreateFails(t *testing.T) {
+	p, fc := newTestProvider(t)
+	fc.createErr = grpcstatus.Error(codes.Internal, "boom")
+	if _, err := p.Create(context.Background(), nodeClaim("default-abc")); err == nil {
+		t.Fatal("Create succeeded, want an error")
+	}
+	if n := len(bootstrapTokens(t, p)); n != 0 {
+		t.Errorf("after a failed Create: %d tokens, want 0", n)
 	}
 }

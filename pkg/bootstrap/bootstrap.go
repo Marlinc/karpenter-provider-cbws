@@ -54,8 +54,22 @@ func ClusterInfo(ctx context.Context, c client.Reader) (endpoint, caHash string,
 	return "", "", fmt.Errorf("cluster-info has no cluster")
 }
 
-// CreateToken creates a kubeadm bootstrap token that expires after ttl.
-func CreateToken(ctx context.Context, c client.Client, ttl time.Duration, description string) (string, error) {
+// LabelNodeClaim is set on a bootstrap token to the name of the NodeClaim it
+// was created for, so the token can be deleted once the node has joined.
+const LabelNodeClaim = "karpenter.cbws.cloud/nodeclaim"
+
+// DeleteTokens deletes the bootstrap tokens created for a NodeClaim.
+func DeleteTokens(ctx context.Context, c client.Client, nodeClaim string) error {
+	return c.DeleteAllOf(ctx, &corev1.Secret{},
+		client.InNamespace("kube-system"),
+		client.MatchingLabels{LabelNodeClaim: nodeClaim},
+	)
+}
+
+// CreateToken creates a kubeadm bootstrap token for a NodeClaim that expires
+// after ttl. The expiry is a safety net: the token is deleted as soon as the
+// node has joined.
+func CreateToken(ctx context.Context, c client.Client, ttl time.Duration, nodeClaim string) (string, error) {
 	id, err := randomToken(6)
 	if err != nil {
 		return "", err
@@ -65,10 +79,14 @@ func CreateToken(ctx context.Context, c client.Client, ttl time.Duration, descri
 		return "", err
 	}
 	s := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "bootstrap-token-" + id},
-		Type:       corev1.SecretTypeBootstrapToken,
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "kube-system",
+			Name:      "bootstrap-token-" + id,
+			Labels:    map[string]string{LabelNodeClaim: nodeClaim},
+		},
+		Type: corev1.SecretTypeBootstrapToken,
 		StringData: map[string]string{
-			"description":                    description,
+			"description":                    "karpenter-provider-cbws " + nodeClaim,
 			"token-id":                       id,
 			"token-secret":                   secret,
 			"expiration":                     time.Now().Add(ttl).UTC().Format(time.RFC3339),

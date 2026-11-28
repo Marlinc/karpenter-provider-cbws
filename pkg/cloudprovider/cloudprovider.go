@@ -139,10 +139,19 @@ func (c *CloudProvider) Create(ctx context.Context, nodeClaim *karpv1.NodeClaim)
 	if err != nil {
 		return nil, err
 	}
-	token, err := bootstrap.CreateToken(ctx, c.kube, time.Hour, "karpenter-provider-cbws "+nodeClaim.Name)
+	token, err := bootstrap.CreateToken(ctx, c.kube, time.Hour, nodeClaim.Name)
 	if err != nil {
 		return nil, err
 	}
+	// Until the machine exists, a failure leaves the token unused.
+	created := false
+	defer func() {
+		if !created {
+			if err := bootstrap.DeleteTokens(ctx, c.kube, nodeClaim.Name); err != nil {
+				log.FromContext(ctx).Error(err, "deleting the unused bootstrap token", "nodeclaim", nodeClaim.Name)
+			}
+		}
+	}()
 
 	machineID := c.opts.MachinePrefix + nodeClaim.Name
 	taints := append([]corev1.Taint{karpv1.UnregisteredNoExecuteTaint}, nodeClaim.Spec.Taints...)
@@ -172,6 +181,7 @@ func (c *CloudProvider) Create(ctx context.Context, nodeClaim *karpv1.NodeClaim)
 		}
 		return nil, fmt.Errorf("creating machine %s: %w", machineID, err)
 	}
+	created = true
 	return c.toNodeClaim(m, it), nil
 }
 
@@ -193,6 +203,11 @@ func cheapest(its []*cloudprovider.InstanceType, reqs scheduling.Requirements) (
 }
 
 func (c *CloudProvider) Delete(ctx context.Context, nodeClaim *karpv1.NodeClaim) error {
+	// The token controller deletes tokens after registration. This covers a
+	// NodeClaim deleted before its node joined.
+	if err := bootstrap.DeleteTokens(ctx, c.kube, nodeClaim.Name); err != nil {
+		log.FromContext(ctx).Error(err, "deleting bootstrap tokens", "nodeclaim", nodeClaim.Name)
+	}
 	name, err := c.machineName(nodeClaim.Status.ProviderID)
 	if err != nil {
 		return cloudprovider.NewNodeClaimNotFoundError(err)
