@@ -102,7 +102,9 @@ pricing:
 
 Start from [`examples/`](examples) and adjust:
 
-- `image`: the node image. `{version}` becomes the cluster's version.
+- `image`: the node image. CBWS has one per Kubernetes version,
+  `projects/undercloud/images/kubernetes-{version}`, where `{version}`
+  becomes the cluster's version.
 - `createMetadata`: the gRPC metadata a machine needs to land on the
   cluster's private network. Leave it empty for machines with public
   addresses.
@@ -124,7 +126,7 @@ makes Karpenter create a machine.
 | Other nodes | Node pools of the managed cluster, initialized by another cloud controller manager | Your control plane and any nodes you created |
 | Cloud controller manager | Run the CBWS one next to the existing one, with `disableNodeNameFallback: true` | The CBWS one, for all nodes |
 | Machines | On the cluster's private network, through `createMetadata` | Anywhere the API server is reachable from |
-| Node image | The cluster's Kubernetes image for its version | A Kubernetes image, or plain Ubuntu |
+| Node image | `projects/undercloud/images/kubernetes-{version}` | `projects/undercloud/images/kubernetes-{version}`, or a plain Ubuntu image or family |
 | Controller access to the API | In-cluster, as usual | In-cluster, as usual |
 
 Keep managed node pools and Karpenter NodePools apart, with their own labels

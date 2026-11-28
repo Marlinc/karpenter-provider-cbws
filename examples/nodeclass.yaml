@@ -8,7 +8,7 @@ spec:
   # cluster's Kubernetes version, such as v1.35.6. A plain Ubuntu image or
   # image family works too: the machines then install them at boot, which
   # takes a few minutes longer.
-  image: projects/<image-project>/images/kubernetes-{version}
+  image: projects/undercloud/images/kubernetes-{version}
   # gRPC metadata sent with every CreateMachine call. A cluster whose nodes
   # are on a private network needs the metadata that puts new machines on
   # that network; ask CBWS for it. Leave it empty for machines with public
