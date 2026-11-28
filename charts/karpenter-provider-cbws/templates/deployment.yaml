@@ -64,7 +64,10 @@ spec:
               value: {{ .Values.cbws.machinePrefix | quote }}
             - name: CBWS_PRICING_FILE
               value: /etc/karpenter-cbws/pricing.json
-            {{- if .Values.cbws.credentials.existingSecret }}
+            {{- if .Values.cbws.workloadIdentity.provider }}
+            - name: CBWS_CREDENTIALS
+              value: /etc/karpenter-cbws-credentials/credentials.json
+            {{- else if .Values.cbws.credentials.existingSecret }}
             - name: CBWS_CREDENTIALS
               value: /var/run/secrets/cbws/{{ .Values.cbws.credentials.key }}
             {{- end }}
@@ -136,7 +139,14 @@ spec:
             - name: pricing
               mountPath: /etc/karpenter-cbws
               readOnly: true
-            {{- if .Values.cbws.credentials.existingSecret }}
+            {{- if .Values.cbws.workloadIdentity.provider }}
+            - name: cbws-token
+              mountPath: /var/run/secrets/cbws/token
+              readOnly: true
+            - name: cbws-credentials
+              mountPath: /etc/karpenter-cbws-credentials
+              readOnly: true
+            {{- else if .Values.cbws.credentials.existingSecret }}
             - name: credentials
               mountPath: /var/run/secrets/cbws
               readOnly: true
@@ -145,7 +155,21 @@ spec:
         - name: pricing
           configMap:
             name: {{ include "kpc.fullname" . }}-pricing
-        {{- if .Values.cbws.credentials.existingSecret }}
+        {{- with .Values.cbws.workloadIdentity }}
+        {{- if .provider }}
+        - name: cbws-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ default .provider .audience }}
+                  expirationSeconds: 3600
+        - name: cbws-credentials
+          configMap:
+            name: {{ include "kpc.fullname" $ }}-credentials
+        {{- end }}
+        {{- end }}
+        {{- if and .Values.cbws.credentials.existingSecret (not .Values.cbws.workloadIdentity.provider) }}
         - name: credentials
           secret:
             secretName: {{ .Values.cbws.credentials.existingSecret }}

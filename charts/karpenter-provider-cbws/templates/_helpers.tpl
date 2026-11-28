@@ -3,7 +3,7 @@ karpenter-provider-cbws
 {{- end -}}
 
 {{- define "kpc.fullname" -}}
-{{- if contains (include "kpc.name" .) .Release.Name -}}
+{{- if contains "karpenter" .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
 {{- printf "%s-%s" .Release.Name (include "kpc.name" .) | trunc 63 | trimSuffix "-" -}}

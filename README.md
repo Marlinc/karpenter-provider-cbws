@@ -54,7 +54,53 @@ cbws -p <project> iam service-accounts create karpenter
 cbws -p <project> projects add-member serviceAccount karpenter@<project>.iam-sa.cbws.xyz --role roles/owner
 ```
 
-Store a key of it as a secret in the namespace Karpenter will run in:
+The controller can act as this account in two ways.
+
+**Workload identity federation (recommended).** The controller exchanges the
+token of its Kubernetes service account for a token of the CBWS service
+account, so there is no key to store or rotate. Let a workload identity pool
+trust the cluster's service account issuer. CBWS does not fetch the keys
+itself, so upload the cluster's JWKS:
+
+```sh
+kubectl get --raw /.well-known/openid-configuration | jq -r .issuer   # the issuer
+kubectl get --raw /openid/v1/jwks > cluster-jwks.json
+
+cbws -p <project> sts workload-identity-pools create kubernetes
+cbws -p <project> sts workload-identity-pools providers create <cluster> --pool kubernetes \
+  --issuer-uri <issuer> \
+  --attribute-mapping subject=assertion.sub \
+  --attribute-condition 'assertion.sub == "system:serviceaccount:karpenter:karpenter"' \
+  --jwks-file cluster-jwks.json
+```
+
+Kubeadm clusters share the default issuer `https://kubernetes.default.svc.cluster.local`,
+so use one provider per cluster: the JWKS tells them apart. Upload the JWKS
+again when the cluster's service account signing key changes.
+
+Then let the federated subject of the controller act as the CBWS service
+account. Federated subjects use the project's unique ID, which
+`cbws projects get <project> -f json` shows as `uniqueId`:
+
+```sh
+cbws -p <project> iam service-accounts add-member karpenter federated \
+  "projects/<project-unique-id>/workloadIdentityPools/kubernetes/subject/system:serviceaccount:karpenter:karpenter"
+```
+
+In step 3, pass the provider and the account to the chart:
+
+```sh
+--set cbws.workloadIdentity.provider=projects/<project>/workloadIdentityPools/kubernetes/providers/<cluster> \
+--set cbws.workloadIdentity.serviceAccount=karpenter@<project>.iam-sa.cbws.xyz
+```
+
+The chart's release name and namespace determine the subject: with release
+`karpenter` in namespace `karpenter`, the service account is
+`system:serviceaccount:karpenter:karpenter`.
+
+**A service account key.** Store a key as a secret in the namespace Karpenter
+will run in, and pass `--set cbws.credentials.existingSecret=cbws-karpenter`
+in step 3:
 
 ```sh
 cbws -p <project> iam service-accounts keys create karpenter@<project>.iam-sa.cbws.xyz --output key.json
@@ -63,8 +109,8 @@ kubectl -n karpenter create secret generic cbws-karpenter --from-file=credential
 rm key.json
 ```
 
-Without a secret, the controller uses the metadata service of the node it
-runs on, so that node's service account needs the access instead.
+With neither, the controller uses the metadata service of the node it runs
+on, so that node's service account needs the access instead.
 
 ### 2. The CBWS cloud controller manager
 
@@ -82,7 +128,8 @@ git clone --branch v0.1.0 https://github.com/Marlinc/karpenter-provider-cbws
 helm install karpenter karpenter-provider-cbws/charts/karpenter-provider-cbws \
   --namespace karpenter \
   --set cbws.project=<project> \
-  --set cbws.credentials.existingSecret=cbws-karpenter
+  --set cbws.workloadIdentity.provider=projects/<project>/workloadIdentityPools/kubernetes/providers/<cluster> \
+  --set cbws.workloadIdentity.serviceAccount=karpenter@<project>.iam-sa.cbws.xyz
 ```
 
 The chart installs the CRDs (Karpenter's NodePool, NodeClaim and NodeOverlay,
@@ -167,7 +214,7 @@ The chart sets these environment variables on the controller:
 | `CBWS_PROJECT` | `cbws.project` | Required. The project to create machines in. |
 | `CBWS_MACHINE_PREFIX` | `cbws.machinePrefix` | Prefix of the machine names. Default `karpenter-`. |
 | `CBWS_PRICING_FILE` | `pricing` | Prices, as JSON. |
-| `CBWS_CREDENTIALS` | `cbws.credentials.existingSecret` | Service account key file. Without it, the SDK defaults apply. |
+| `CBWS_CREDENTIALS` | `cbws.workloadIdentity` or `cbws.credentials.existingSecret` | Credentials file: workload identity federation or a service account key. Without either, the SDK defaults apply. |
 
 ## Images and releases
 
