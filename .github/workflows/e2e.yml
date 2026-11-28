@@ -142,3 +142,17 @@ jobs:
           done
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:build")
           echo "Pushed $TAGS as $digest" >> "$GITHUB_STEP_SUMMARY"
+
+      # Releases also publish the chart, next to the image: $IMAGE without
+      # its last segment is the repository, and the chart is named
+      # karpenter-chart, so it is not mistaken for an image.
+      - name: Push the chart
+        if: inputs.version != ''
+        env:
+          RELEASE: ${{ inputs.version }}
+          TOKEN: ${{ steps.auth.outputs.access-token }}
+        run: |
+          helm package charts/karpenter-provider-cbws --version "${RELEASE#v}" --app-version "$RELEASE" -d "$RUNNER_TEMP"
+          printf '%s' "$TOKEN" | helm registry login "${IMAGE%%/*}" -u oauth2accesstoken --password-stdin
+          helm push "$RUNNER_TEMP/karpenter-chart-${RELEASE#v}.tgz" "oci://${IMAGE%/*}"
+          echo "Pushed chart oci://${IMAGE%/*}/karpenter-chart:${RELEASE#v}" >> "$GITHUB_STEP_SUMMARY"

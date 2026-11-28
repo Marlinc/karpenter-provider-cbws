@@ -65,6 +65,8 @@ type CloudProvider struct {
 	mu         sync.Mutex
 	cached     []*cloudprovider.InstanceType
 	cachedTime time.Time
+
+	versions versionCache
 }
 
 var _ cloudprovider.CloudProvider = (*CloudProvider)(nil)
@@ -177,9 +179,10 @@ func (c *CloudProvider) Create(ctx context.Context, nodeClaim *karpv1.NodeClaim)
 		return nil, err
 	}
 
+	image := resolveImage(nodeClass.Spec.Image, version)
 	m, err := c.compute.CreateMachine(ctx, c.opts.Project, machineID, &computepb.Machine{
 		Type:           instancetypes.MachineTypeName(zone, it.Name),
-		Image:          strings.ReplaceAll(nodeClass.Spec.Image, "{version}", version),
+		Image:          image,
 		ServiceAccount: nodeClass.Spec.ServiceAccount,
 		Userdata:       userdata,
 	}, nodeClass.Spec.CreateMetadata)
@@ -190,7 +193,13 @@ func (c *CloudProvider) Create(ctx context.Context, nodeClaim *karpv1.NodeClaim)
 		return nil, fmt.Errorf("creating machine %s: %w", machineID, err)
 	}
 	created = true
-	return c.toNodeClaim(m, it), nil
+	nc := c.toNodeClaim(m, it)
+	nc.Annotations = map[string]string{
+		AnnotationNodeClassHash:        nodeClassHash(nodeClass.Spec),
+		AnnotationNodeClassHashVersion: nodeClassHashVersion,
+		AnnotationImage:                image,
+	}
+	return nc, nil
 }
 
 // cheapest returns the instance type and offering with the lowest price that
@@ -259,10 +268,6 @@ func (c *CloudProvider) List(ctx context.Context) ([]*karpv1.NodeClaim, error) {
 		}
 	}
 	return out, nil
-}
-
-func (c *CloudProvider) IsDrifted(context.Context, *karpv1.NodeClaim) (cloudprovider.DriftReason, error) {
-	return "", nil
 }
 
 func (c *CloudProvider) Reboot(ctx context.Context, nodeClaim *karpv1.NodeClaim, operationID string) error {

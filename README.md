@@ -20,6 +20,13 @@ every change, but the APIs it uses are `v1alpha1` and can change.
   joins the cluster with `kubeadm join`. The kubelet registers with the
   provider ID `cbws://<project>/<machine>` and the `karpenter.sh/unregistered`
   taint. The token is deleted once the node has registered.
+- **Drift**: Karpenter replaces a node, within the NodePool's disruption
+  budgets, when its machine would be created differently now. That is when
+  the node class's `image`, `serviceAccount` or `createMetadata` changed
+  (`NodeClassDrift`), or when `image` resolves to another image
+  (`ImageDrift`). With `{version}` in the image, a cluster upgrade replaces
+  the nodes with ones of the new version. A change of `sshKeys` does not
+  replace nodes.
 - **Nodes** are initialized by the
   [CBWS cloud controller manager](https://github.com/Marlinc/cbws-cloud-controller-manager),
   which uses the same provider IDs.
@@ -75,11 +82,12 @@ nodes with a `cbws://` provider ID and leaves the other nodes alone.
 
 ### 3. Karpenter
 
-Install the chart from the release:
+Install the chart of a release from the CBWS registry. It is public, so no
+login is needed:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/Marlinc/karpenter-provider-cbws
-helm install karpenter karpenter-provider-cbws/charts/karpenter-provider-cbws \
+helm install karpenter oci://nl-ein.registry.cbws.cloud/playground/karpenter/karpenter-chart \
+  --version 0.1.1 \
   --namespace karpenter \
   --set cbws.project=<project> \
   --set cbws.credentials.existingSecret=cbws-karpenter
@@ -217,12 +225,12 @@ The chart sets these environment variables on the controller:
 
 ## Images and releases
 
-CI publishes the image to
-`nl-ein.registry.cbws.cloud/playground/karpenter/karpenter-provider-cbws`, a
-public repository:
+CI publishes to the public repository `nl-ein.registry.cbws.cloud/playground/karpenter`:
 
-- `:main` and `:<commit>` after the end-to-end test passes on `main`;
-- `:vX.Y.Z` for a release.
+- the image `karpenter-provider-cbws`, as `:main` and `:<commit>` after the
+  end-to-end test passes on `main`, and as `:vX.Y.Z` for a release;
+- the chart `karpenter-chart`, as version `X.Y.Z` for a release. Its name says
+  that it is a chart, so it is not mistaken for an image.
 
 To release:
 
@@ -233,7 +241,7 @@ To release:
 
 The run does the end-to-end test. Only when it passes, the `publish` job
 checks that the tag points at the tested commit and that the chart's
-`appVersion` is the version, and pushes the image.
+`appVersion` is the version, and pushes the image and the chart.
 
 ## Development
 

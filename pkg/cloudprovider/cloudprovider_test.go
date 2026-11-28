@@ -21,6 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	karpv1 "sigs.k8s.io/karpenter/pkg/apis/v1"
 	"sigs.k8s.io/karpenter/pkg/cloudprovider"
@@ -275,5 +276,66 @@ func TestBootstrapTokenDeletedWhenCreateFails(t *testing.T) {
 	}
 	if n := len(bootstrapTokens(t, p)); n != 0 {
 		t.Errorf("after a failed Create: %d tokens, want 0", n)
+	}
+}
+
+func TestIsDrifted(t *testing.T) {
+	ctx := context.Background()
+	p, _ := newTestProvider(t)
+	created, err := p.Create(ctx, nodeClaim("default-abc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What Karpenter stores: the NodeClaim with the annotations Create returned.
+	nc := nodeClaim("default-abc")
+	nc.Annotations = created.Annotations
+	if nc.Annotations[AnnotationImage] != "projects/img/images/kubernetes-v1.35.6" {
+		t.Fatalf("image annotation %q", nc.Annotations[AnnotationImage])
+	}
+
+	drift := func() cloudprovider.DriftReason {
+		t.Helper()
+		p.versions = versionCache{}
+		r, err := p.IsDrifted(ctx, nc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	updateClass := func(f func(*v1alpha1.CBWSNodeClass)) {
+		t.Helper()
+		cls := &v1alpha1.CBWSNodeClass{}
+		if err := p.kube.Get(ctx, client.ObjectKey{Name: "default"}, cls); err != nil {
+			t.Fatal(err)
+		}
+		f(cls)
+		if err := p.kube.Update(ctx, cls); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if r := drift(); r != "" {
+		t.Errorf("right after Create: drift %q, want none", r)
+	}
+
+	updateClass(func(c *v1alpha1.CBWSNodeClass) { c.Spec.SSHKeys = []string{"ssh-ed25519 AAAA test"} })
+	if r := drift(); r != "" {
+		t.Errorf("after an SSH key change: drift %q, want none", r)
+	}
+
+	p.opts.Version = func(context.Context) (string, error) { return "v1.36.0", nil }
+	if r := drift(); r != ImageDrift {
+		t.Errorf("after a cluster upgrade: drift %q, want %q", r, ImageDrift)
+	}
+	p.opts.Version = func(context.Context) (string, error) { return "v1.35.6", nil }
+
+	updateClass(func(c *v1alpha1.CBWSNodeClass) { c.Spec.CreateMetadata = map[string]string{"x-example": "net-2"} })
+	if r := drift(); r != NodeClassDrift {
+		t.Errorf("after a createMetadata change: drift %q, want %q", r, NodeClassDrift)
+	}
+
+	nc.Annotations[AnnotationNodeClassHashVersion] = "v0"
+	if r := drift(); r != "" {
+		t.Errorf("with another hash version: drift %q, want none", r)
 	}
 }
