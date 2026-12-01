@@ -7,8 +7,8 @@ require (
 	github.com/awslabs/operatorpkg v0.0.0-20261002163259-5e8ed3699dea
 	github.com/google/uuid v1.6.0
 	github.com/samber/lo v1.53.0
-	go.cbws.cloud/api v0.121.0
-	go.cbws.cloud/sdk v0.35.0
+	go.cbws.cloud/api v0.149.0
+	go.cbws.cloud/sdk v0.36.0
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
 	k8s.io/api v0.37.0
