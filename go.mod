@@ -4,7 +4,7 @@ go 1.26.10
 
 require (
 	cloud.google.com/go/longrunning v1.5.0
-	github.com/awslabs/operatorpkg v0.0.0-20261002163259-5e8ed3699dea
+	github.com/awslabs/operatorpkg v0.0.0-20261030165915-63f6f735c934
 	github.com/google/uuid v1.6.0
 	github.com/samber/lo v1.53.0
 	go.cbws.cloud/api v0.149.0
